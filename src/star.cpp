@@ -53,17 +53,7 @@ int main(int argc, char* argv[]) {
             combined_source += line + "\n";
         }
 
-        vector<Token> tokens = tokenize(combined_source);
-
-        string header_code = "#include <iostream>\n#include <cmath>\n";
-        string body_code = "";
-
-        while (token_index < tokens.size() && current(tokens).type != TokenType::EOF_TOKEN) {
-            parse_statement(tokens, body_code, header_code, "    ");
-        }
-
-        // Assembly of valid C++ source structure
-        emitted_code = header_code + "int main() {\n" + body_code + "    return 0;\n}\n";
+        emitted_code = transpile_source(combined_source);
 
         if (has_error) {
             for (const auto& err : error_messages) {
