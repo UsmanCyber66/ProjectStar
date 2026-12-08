@@ -55,6 +55,8 @@ int main(int argc, char* argv[]) {
 
         emitted_code = transpile_source(combined_source);
 
+        emitted_code = transpile_source(combined_source);
+
         if (has_error) {
             for (const auto& err : error_messages) {
                 cerr << "Error: " << err << endl;

@@ -10,27 +10,88 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <climits>
+#include <memory>
+#include <variant>
 #include "tokenizer.cpp"
 #include "tokenizer.h"
-#include <variant>
+
 using namespace std;
-enum class vartypes{
+
+struct ArrayNode;
+using ArrayPtr = shared_ptr<ArrayNode>;
+using Value    = variant<int, double, string, ArrayPtr>;
+
+struct ArrayNode {
+    vector<Value> elements;
+};
+
+enum class vartypes {
     STR,
     INT,
     FLT,
     ARR,
 };
-struct variable{
-    vartypes type;
-    variant<int,double,string> value;
-    variable() : type(vartypes::INT), value(0) {}
-    variable(vartypes t, variant<int,double,string> v) : type(t), value(v) {}
-};
-// Global variables
 
+struct variable {
+    vartypes type;
+    Value value;
+    variable() : type(vartypes::INT), value(0) {}
+    variable(vartypes t, Value v) : type(t), value(std::move(v)) {}
+};
+
+// Global variables
+unordered_map<string, variable> vars;
 bool has_error = false;
 string emitted_code = "";
 vector<string> error_messages;
+
+// Escapes quotes/backslashes so string literals emit safely into generated C++
+static string escape_cpp_string(const string& s) {
+    string out;
+    out.reserve(s.size());
+    for (char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '"') out += "\\\"";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else out += c;
+    }
+    return out;
+}
+
+static string value_to_string(const Value& v) {
+    if (holds_alternative<int>(v)) return to_string(get<int>(v));
+    if (holds_alternative<double>(v)) return to_string(get<double>(v));
+    if (holds_alternative<string>(v)) return "\"" + escape_cpp_string(get<string>(v)) + "\"";
+    const auto& ptr = get<ArrayPtr>(v);
+    if (!ptr) return "[]";
+    string out = "[";
+    for (size_t i = 0; i < ptr->elements.size(); ++i) {
+        if (i > 0) out += ", ";
+        out += value_to_string(ptr->elements[i]);
+    }
+    out += "]";
+    return out;
+}
+
+// Emits a C++ expression that reconstructs `v` in generated code
+static string value_to_cpp_expr(const Value& v) {
+    if (holds_alternative<int>(v)) return to_string(get<int>(v));
+    if (holds_alternative<double>(v)) return to_string(get<double>(v));
+    if (holds_alternative<string>(v)) return "std::string(\"" + escape_cpp_string(get<string>(v)) + "\")";
+    const auto& ptr = get<ArrayPtr>(v);
+    string out = "make_star_array({";
+    if (ptr) {
+        for (size_t i = 0; i < ptr->elements.size(); ++i) {
+            if (i > 0) out += ", ";
+            out += "StarValue{" + value_to_cpp_expr(ptr->elements[i]) + "}";
+        }
+    }
+    out += "})";
+    return out;
+}
 
 // Thrown by error() so that the current statement is aborted immediately.
 // Without unwinding, the half-parsed statement would keep consuming tokens and
@@ -93,6 +154,7 @@ void parse_statement(const vector<Token>& tokens, string& body_code, string& hea
 void ifloop(const vector<Token>& tokens, string& body_code, string& header_code, const string& indent);
 long double tier1_expr(const vector<Token>& tokens, bool& is_comparison);
 long double primary_expr(const vector<Token>& tokens, bool& is_comparison);
+ArrayPtr parse_array(const vector<Token>& tokens);
 
 // ==========================================
 // Preprocessor / Star Imports
@@ -131,7 +193,7 @@ void starimports(const string& filepath, vector<string>& source_lines, unordered
 }
 
 // ==========================================
-// Expression Parsing
+// Expression & Array Parsing
 // ==========================================
 long double primary_expr(const vector<Token>& tokens) {
     bool dummy = false;
@@ -261,6 +323,46 @@ long double tier1_expr(const vector<Token>& tokens, bool& is_comparison) {
     return left_val;
 }
 
+ArrayPtr parse_array(const vector<Token>& tokens) {
+    Token open_tok = current(tokens);
+    token_index++; // consume '['
+
+    auto node = make_shared<ArrayNode>();
+
+    while (token_index < tokens.size() && current(tokens).type != TokenType::RSQUARE) {
+        Token cur = current(tokens);
+
+        if (cur.type == TokenType::LSQUARE) {
+            node->elements.push_back(parse_array(tokens));
+        } else if (cur.type == TokenType::STRING_LITERAL) {
+            node->elements.push_back(cur.value);
+            token_index++;
+        } else if (cur.type == TokenType::BOOL_LITERAL) {
+            node->elements.push_back((cur.value == "true") ? 1 : 0);
+            token_index++;
+        } else {
+            long double num = tier1_expr(tokens);
+            if (floor(num) == num && num >= INT_MIN && num <= INT_MAX) {
+                node->elements.push_back((int)num);
+            } else {
+                node->elements.push_back((double)num);
+            }
+        }
+
+        if (token_index < tokens.size() && current(tokens).type == TokenType::COMMA) {
+            token_index++; // consume ','
+        } else if (token_index < tokens.size() && current(tokens).type != TokenType::RSQUARE) {
+            error(current(tokens).line, "Expected ',' or ']' in array literal", tokens);
+        }
+    }
+
+    if (token_index >= tokens.size() || current(tokens).type != TokenType::RSQUARE) {
+        error(open_tok.line, "Expected closing ']'", tokens);
+    }
+    token_index++; // consume ']'
+    return node;
+}
+
 // ==========================================
 // Statement Parsers
 // ==========================================
@@ -275,7 +377,11 @@ void VarDecl(const vector<Token>& tokens) {
     if (token_index < tokens.size() && current(tokens).type == TokenType::ASSIGN) {
         token_index++; // Consume '='
 
-        if (token_index < tokens.size() && current(tokens).type == TokenType::STRING_LITERAL) {
+        if (token_index < tokens.size() && current(tokens).type == TokenType::LSQUARE) {
+            ArrayPtr arr = parse_array(tokens);
+            vars[var_name] = variable(vartypes::ARR, arr);
+            emitted_code += "    auto " + var_name + " = " + value_to_cpp_expr(Value{arr}) + ";\n";
+        } else if (token_index < tokens.size() && current(tokens).type == TokenType::STRING_LITERAL) {
             string str_val = current(tokens).value;
             token_index++;
             vars[var_name] = variable(vartypes::STR, str_val);
@@ -284,15 +390,13 @@ void VarDecl(const vector<Token>& tokens) {
             memory.erase(var_name);
         } else {
             long double val = tier1_expr(tokens);
-<<<<<<< HEAD
-            vars[var_name] = variable(vartypes::INT, (int)val);
             emitted_code += "    double " + var_name + " = " + to_string(val) + ";\n";
-=======
+
             string literal = to_string(val);
             memory[var_name] = stod(literal);
             str_memory.erase(var_name);
             emitted_code += "    double " + var_name + " = " + literal + ";\n";
->>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
+
         }
     } else {
         error(var_tok.line, "Expected '='", tokens);
@@ -337,24 +441,6 @@ void PrintStatement(const vector<Token>& tokens) {
     token_index++; // Consume '('
 
     string print_arg = "";
-<<<<<<< HEAD
-    if (token_index < tokens.size() && current(tokens).type == TokenType::STRING_LITERAL) {
-        print_arg = "\"" + current(tokens).value + "\"";
-        token_index++;
-    } else if (token_index < tokens.size() && current(tokens).type == TokenType::IDENTIFIER &&
-               token_index + 1 < tokens.size() && right(tokens).type == TokenType::RPAREN &&
-               vars.find(current(tokens).value) != vars.end()) {
-        print_arg = current(tokens).value;
-        token_index++;
-    } else {
-        bool is_comp = false;
-        long double val = tier1_expr(tokens, is_comp);
-        if (is_comp) {
-            print_arg = (val != 0.0) ? "\"true\"" : "\"false\"";
-        } else {
-            print_arg = to_string(val);
-        }
-=======
     ostringstream shown; // formatted the way std::cout would print it
     if (token_index < tokens.size() && tokens[token_index].type == TokenType::STRING_LITERAL) {
         print_arg = "\"" + tokens[token_index].value + "\"";
@@ -372,7 +458,6 @@ void PrintStatement(const vector<Token>& tokens) {
         long double val = tier1_expr(tokens);
         print_arg = to_string(val);
         shown << stod(print_arg);
->>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
     }
 
     if (token_index >= tokens.size() || current(tokens).type != TokenType::RPAREN) {
@@ -403,8 +488,17 @@ string transpile_source(const string& combined_source) {
     string header_code = "#include <iostream>\n";
     string body_code = "";
 
+    vector<Token> tokens = tokenize(combined_source);
+
+    string header_code = "#include <iostream>\n";
+    string body_code = "";
+
     while (token_index < tokens.size() && tokens[token_index].type != TokenType::EOF_TOKEN) {
         if (tokens[token_index].type == TokenType::PRINT) {
+
+    while (token_index < tokens.size() && tokens[token_index].type != TokenType::EOF_TOKEN) {
+        if (tokens[token_index].type == TokenType::PRINT) {
+
             PrintStatement(tokens);
             body_code += emitted_code;
             emitted_code = "";
