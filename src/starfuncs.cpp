@@ -385,31 +385,18 @@ void VarDecl(const vector<Token>& tokens) {
             string str_val = current(tokens).value;
             token_index++;
             vars[var_name] = variable(vartypes::STR, str_val);
-<<<<<<< HEAD
-            emitted_code += "    std::string " + var_name + " = \"" + escape_cpp_string(str_val) + "\";\n";
-        } else {
-            long double val = tier1_expr(tokens);
-            if (floor(val) == val && val >= INT_MIN && val <= INT_MAX) {
-                vars[var_name] = variable(vartypes::INT, (int)val);
-            } else {
-                vars[var_name] = variable(vartypes::FLT, (double)val);
-            }
-=======
             emitted_code += "    std::string " + var_name + " = \"" + str_val + "\";\n";
             str_memory[var_name] = str_val;
             memory.erase(var_name);
         } else {
             long double val = tier1_expr(tokens);
-<<<<<<< HEAD
-            vars[var_name] = variable(vartypes::INT, (int)val);
->>>>>>> main
             emitted_code += "    double " + var_name + " = " + to_string(val) + ";\n";
-=======
+
             string literal = to_string(val);
             memory[var_name] = stod(literal);
             str_memory.erase(var_name);
             emitted_code += "    double " + var_name + " = " + literal + ";\n";
->>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
+
         }
     } else {
         error(var_tok.line, "Expected '='", tokens);
@@ -454,29 +441,6 @@ void PrintStatement(const vector<Token>& tokens) {
     token_index++; // Consume '('
 
     string print_arg = "";
-<<<<<<< HEAD
-    if (token_index < tokens.size() && current(tokens).type == TokenType::STRING_LITERAL) {
-        print_arg = "\"" + escape_cpp_string(current(tokens).value) + "\"";
-        token_index++;
-    } else if (token_index < tokens.size() && current(tokens).type == TokenType::IDENTIFIER &&
-               token_index + 1 < tokens.size() && right(tokens).type == TokenType::RPAREN &&
-               vars.find(current(tokens).value) != vars.end()) {
-        const auto& var_entry = vars[current(tokens).value];
-        if (var_entry.type == vartypes::ARR) {
-            print_arg = "\"" + escape_cpp_string(value_to_string(var_entry.value)) + "\"";
-        } else {
-            print_arg = current(tokens).value;
-        }
-        token_index++;
-    } else {
-        bool is_comp = false;
-        long double val = tier1_expr(tokens, is_comp);
-        if (is_comp) {
-            print_arg = (val != 0.0) ? "\"true\"" : "\"false\"";
-        } else {
-            print_arg = to_string(val);
-        }
-=======
     ostringstream shown; // formatted the way std::cout would print it
     if (token_index < tokens.size() && tokens[token_index].type == TokenType::STRING_LITERAL) {
         print_arg = "\"" + tokens[token_index].value + "\"";
@@ -494,7 +458,6 @@ void PrintStatement(const vector<Token>& tokens) {
         long double val = tier1_expr(tokens);
         print_arg = to_string(val);
         shown << stod(print_arg);
->>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
     }
 
     if (token_index >= tokens.size() || current(tokens).type != TokenType::RPAREN) {
@@ -520,79 +483,11 @@ string transpile_source(const string& combined_source) {
     memory.clear();
     str_memory.clear();
 
-<<<<<<< HEAD
-void ifloop(const vector<Token>& tokens, string& body_code, string& header_code, const string& indent) {
-    Token if_tok = current(tokens);
-    token_index++; // consume "if"
+    vector<Token> tokens = tokenize(combined_source);
 
-    if (token_index >= tokens.size()) {
-        error(if_tok.line, "Unexpected EOF in if statement", tokens);
-    }
+    string header_code = "#include <iostream>\n";
+    string body_code = "";
 
-    bool is_comp = false;
-    long double cond = tier1_expr(tokens, is_comp);
-
-    if (token_index >= tokens.size() || current(tokens).type != TokenType::LCURLY) {
-        int err_line = (token_index < tokens.size()) ? current(tokens).line : if_tok.line;
-        error(err_line, "Expected '{' after if condition", tokens);
-    }
-    token_index++; // consume '{'
-
-    body_code += indent + "if (" + to_string(cond) + ") {\n";
-
-    string inner_indent = indent + "    ";
-    while (token_index < tokens.size() && current(tokens).type != TokenType::RCURLY && current(tokens).type != TokenType::EOF_TOKEN) {
-        parse_statement(tokens, body_code, header_code, inner_indent);
-    }
-
-    if (token_index >= tokens.size() || current(tokens).type != TokenType::RCURLY) {
-        error(if_tok.line, "Expected '}' to close if block", tokens);
-    }
-    token_index++; // consume '}'
-
-    body_code += indent + "}\n";
-
-    // Optional 'else' or 'else if'
-    if (token_index < tokens.size() && current(tokens).type == TokenType::ELSE) {
-        token_index++; // consume 'else'
-        if (token_index < tokens.size() && current(tokens).type == TokenType::IF) {
-            body_code += indent + "else ";
-            string else_if_code = "";
-            ifloop(tokens, else_if_code, header_code, indent);
-            if (else_if_code.rfind(indent, 0) == 0) {
-                else_if_code = else_if_code.substr(indent.length());
-            }
-            body_code += else_if_code;
-        } else if (token_index < tokens.size() && current(tokens).type == TokenType::LCURLY) {
-            token_index++; // consume '{'
-            body_code += indent + "else {\n";
-            while (token_index < tokens.size() && current(tokens).type != TokenType::RCURLY && current(tokens).type != TokenType::EOF_TOKEN) {
-                parse_statement(tokens, body_code, header_code, inner_indent);
-            }
-            if (token_index >= tokens.size() || current(tokens).type != TokenType::RCURLY) {
-                error(if_tok.line, "Expected '}' to close else block", tokens);
-            }
-            token_index++; // consume '}'
-            body_code += indent + "}\n";
-        } else {
-            int err_line = (token_index < tokens.size()) ? current(tokens).line : if_tok.line;
-            error(err_line, "Expected '{' or 'if' after 'else'", tokens);
-        }
-    }
-}
-
-
-
-void parse_statement(const vector<Token>& tokens, string& body_code, string& header_code, const string& indent = "    ") {
-    if (token_index >= tokens.size() || current(tokens).type == TokenType::EOF_TOKEN) {
-        return;
-    }
-
-    try {
-        TokenType type = current(tokens).type;
-
-        if (type == TokenType::PRINT) {
-=======
     vector<Token> tokens = tokenize(combined_source);
 
     string header_code = "#include <iostream>\n";
@@ -600,7 +495,10 @@ void parse_statement(const vector<Token>& tokens, string& body_code, string& hea
 
     while (token_index < tokens.size() && tokens[token_index].type != TokenType::EOF_TOKEN) {
         if (tokens[token_index].type == TokenType::PRINT) {
->>>>>>> main
+
+    while (token_index < tokens.size() && tokens[token_index].type != TokenType::EOF_TOKEN) {
+        if (tokens[token_index].type == TokenType::PRINT) {
+
             PrintStatement(tokens);
             body_code += emitted_code;
             emitted_code = "";
