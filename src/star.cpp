@@ -55,7 +55,7 @@ int main(int argc, char* argv[]) {
 
         vector<Token> tokens = tokenize(combined_source);
 
-        string header_code = "#include <iostream>\n#include <cmath>\n";
+        string header_code = "#include <iostream>\n#include <cmath>\n#include <memory>\n#include <string>\n#include <variant>\n#include <vector>\n#include <initializer_list>\nstruct StarArrayNode;\nusing StarArrayPtr = std::shared_ptr<StarArrayNode>;\nusing StarValue = std::variant<int, double, std::string, StarArrayPtr>;\nstruct StarArrayNode { std::vector<StarValue> elements; };\ninline StarArrayPtr make_star_array(std::initializer_list<StarValue> items) { auto node = std::make_shared<StarArrayNode>(); node->elements.assign(items); return node; }\n";
         string body_code = "";
 
         while (token_index < tokens.size() && current(tokens).type != TokenType::EOF_TOKEN) {
