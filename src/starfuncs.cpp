@@ -385,6 +385,7 @@ void VarDecl(const vector<Token>& tokens) {
             string str_val = current(tokens).value;
             token_index++;
             vars[var_name] = variable(vartypes::STR, str_val);
+<<<<<<< HEAD
             emitted_code += "    std::string " + var_name + " = \"" + escape_cpp_string(str_val) + "\";\n";
         } else {
             long double val = tier1_expr(tokens);
@@ -393,7 +394,22 @@ void VarDecl(const vector<Token>& tokens) {
             } else {
                 vars[var_name] = variable(vartypes::FLT, (double)val);
             }
+=======
+            emitted_code += "    std::string " + var_name + " = \"" + str_val + "\";\n";
+            str_memory[var_name] = str_val;
+            memory.erase(var_name);
+        } else {
+            long double val = tier1_expr(tokens);
+<<<<<<< HEAD
+            vars[var_name] = variable(vartypes::INT, (int)val);
+>>>>>>> main
             emitted_code += "    double " + var_name + " = " + to_string(val) + ";\n";
+=======
+            string literal = to_string(val);
+            memory[var_name] = stod(literal);
+            str_memory.erase(var_name);
+            emitted_code += "    double " + var_name + " = " + literal + ";\n";
+>>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
         }
     } else {
         error(var_tok.line, "Expected '='", tokens);
@@ -438,6 +454,7 @@ void PrintStatement(const vector<Token>& tokens) {
     token_index++; // Consume '('
 
     string print_arg = "";
+<<<<<<< HEAD
     if (token_index < tokens.size() && current(tokens).type == TokenType::STRING_LITERAL) {
         print_arg = "\"" + escape_cpp_string(current(tokens).value) + "\"";
         token_index++;
@@ -459,6 +476,25 @@ void PrintStatement(const vector<Token>& tokens) {
         } else {
             print_arg = to_string(val);
         }
+=======
+    ostringstream shown; // formatted the way std::cout would print it
+    if (token_index < tokens.size() && tokens[token_index].type == TokenType::STRING_LITERAL) {
+        print_arg = "\"" + tokens[token_index].value + "\"";
+        shown << tokens[token_index].value;
+        token_index++;
+    }
+    else if (token_index < tokens.size() && tokens[token_index].type == TokenType::IDENTIFIER) {
+        print_arg = tokens[token_index].value;
+        if (str_memory.count(print_arg)) shown << str_memory[print_arg];
+        else if (memory.count(print_arg)) shown << memory[print_arg];
+        else throw runtime_error("Error: Variable '" + print_arg + "' is not defined (line " + to_string(tokens[token_index].line) + ")");
+        token_index++;
+    }
+    else {
+        long double val = tier1_expr(tokens);
+        print_arg = to_string(val);
+        shown << stod(print_arg);
+>>>>>>> 968fbfe7055e493f4546db5dea48ce2623cae9b2
     }
 
     if (token_index >= tokens.size() || current(tokens).type != TokenType::RPAREN) {
@@ -469,27 +505,22 @@ void PrintStatement(const vector<Token>& tokens) {
 
     if (!has_error) {
         emitted_code += "    std::cout << " + print_arg + " << std::endl;\n";
+        program_output += shown.str() + "\n";
     }
 }
 
-// Indentation helper
-static string apply_indent(const string& code, const string& indent) {
-    if (indent == "    ") return code;
-    string result = "";
-    stringstream ss(code);
-    string line;
-    while (getline(ss, line)) {
-        if (line.rfind("    ", 0) == 0) {
-            result += indent + line.substr(4) + "\n";
-        } else if (!line.empty()) {
-            result += indent + line + "\n";
-        } else {
-            result += "\n";
-        }
-    }
-    return result;
-}
+// ==========================================
+// Transpiler: Star source (imports already resolved) -> C++ source
+// ==========================================
+string transpile_source(const string& combined_source) {
+    token_index = 0;
+    has_error = false;
+    emitted_code = "";
+    program_output = "";
+    memory.clear();
+    str_memory.clear();
 
+<<<<<<< HEAD
 void ifloop(const vector<Token>& tokens, string& body_code, string& header_code, const string& indent) {
     Token if_tok = current(tokens);
     token_index++; // consume "if"
@@ -561,28 +592,31 @@ void parse_statement(const vector<Token>& tokens, string& body_code, string& hea
         TokenType type = current(tokens).type;
 
         if (type == TokenType::PRINT) {
+=======
+    vector<Token> tokens = tokenize(combined_source);
+
+    string header_code = "#include <iostream>\n";
+    string body_code = "";
+
+    while (token_index < tokens.size() && tokens[token_index].type != TokenType::EOF_TOKEN) {
+        if (tokens[token_index].type == TokenType::PRINT) {
+>>>>>>> main
             PrintStatement(tokens);
-            body_code += apply_indent(emitted_code, indent);
+            body_code += emitted_code;
             emitted_code = "";
-        } else if (type == TokenType::CPPIMPORT) {
+        } else if (tokens[token_index].type == TokenType::CPPIMPORT) {
             cppimport(tokens);
             header_code += emitted_code + "\n";
             emitted_code = "";
-        } else if (type == TokenType::IDENTIFIER) {
+        } else if (tokens[token_index].type == TokenType::IDENTIFIER) {
             VarDecl(tokens);
-            body_code += apply_indent(emitted_code, indent);
+            body_code += emitted_code;
             emitted_code = "";
-        } else if (type == TokenType::IF) {
-            ifloop(tokens, body_code, header_code, indent);
-        } else if (type == TokenType::SEMICOLON) {
-            token_index++; // Ignore common token ';'
         } else {
-            Token cur = current(tokens);
-            error(cur.line, "Unexpected token '" + cur.value + "'", tokens);
+            token_index++;
         }
-    } catch (const StarError& e) {
-        // Error already printed by error() or in catch,
-        // error_messages already contains the error.
-        recover_statement(tokens, e.line);
     }
+
+    // Assembly of valid C++ source structure
+    return header_code + "int main() {\n" + body_code + "    return 0;\n}\n";
 }

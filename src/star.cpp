@@ -53,6 +53,7 @@ int main(int argc, char* argv[]) {
             combined_source += line + "\n";
         }
 
+<<<<<<< HEAD
         vector<Token> tokens = tokenize(combined_source);
 
         string header_code = "#include <iostream>\n#include <cmath>\n#include <memory>\n#include <string>\n#include <variant>\n#include <vector>\n#include <initializer_list>\nstruct StarArrayNode;\nusing StarArrayPtr = std::shared_ptr<StarArrayNode>;\nusing StarValue = std::variant<int, double, std::string, StarArrayPtr>;\nstruct StarArrayNode { std::vector<StarValue> elements; };\ninline StarArrayPtr make_star_array(std::initializer_list<StarValue> items) { auto node = std::make_shared<StarArrayNode>(); node->elements.assign(items); return node; }\n";
@@ -64,6 +65,9 @@ int main(int argc, char* argv[]) {
 
         // Assembly of valid C++ source structure
         emitted_code = header_code + "int main() {\n" + body_code + "    return 0;\n}\n";
+=======
+        emitted_code = transpile_source(combined_source);
+>>>>>>> main
 
         if (has_error) {
             for (const auto& err : error_messages) {
