@@ -1,6 +1,6 @@
 <div align="center" style="background-color: #0d1117; padding: 20px; border-radius: 8px;">
 
-<img src="Starlogoo.png" width="500" alt="Star Logo">
+<video src="Starlogoo.gif" width="500" alt="Star Logo">
 
 # Star
 
